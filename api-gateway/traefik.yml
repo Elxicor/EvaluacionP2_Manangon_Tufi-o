@@ -1,0 +1,13 @@
+entryPoints:
+  web:
+    address: ":8088"
+    http:
+      middlewares: [limite@file]
+
+providers:
+  file:
+    filename: /etc/traefik/routes.yml
+    watch: false
+
+ping:
+  entryPoint: web

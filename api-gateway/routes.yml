@@ -1,0 +1,71 @@
+http:
+  routers:
+    users:
+      entryPoints: [web]
+      rule: >-
+        Path(`/api/v1/health`) ||
+        PathRegexp(`^/api/v1/(auth|users|roles|modulos|menus|user-roles)(/|$)`)
+      service: users
+
+    products:
+      entryPoints: [web]
+      rule: PathRegexp(`^/api/v1/(products|categories|product-categories)(/|$)`)
+      service: products
+
+    products-health:
+      entryPoints: [web]
+      rule: Path(`/api/v1/health/products`)
+      middlewares: [health-path]
+      service: products
+
+    orders:
+      entryPoints: [web]
+      rule: PathRegexp(`^/api/v1/orders(/|$)`)
+      service: orders
+
+    orders-health:
+      entryPoints: [web]
+      rule: Path(`/api/v1/health/orders`)
+      middlewares: [health-path]
+      service: orders
+
+    # Swagger de cada microservicio, cada uno en su propia ruta.
+    users-docs:
+      entryPoints: [web]
+      rule: PathPrefix(`/docs/users`)
+      service: users
+
+    products-docs:
+      entryPoints: [web]
+      rule: PathPrefix(`/docs/products`)
+      service: products
+
+    orders-docs:
+      entryPoints: [web]
+      rule: PathPrefix(`/swagger-ui`) || PathPrefix(`/v3/api-docs`)
+      service: orders
+
+  middlewares:
+    # Por IP de origen: 50 peticiones por segundo con rafagas de hasta 100.
+    limite:
+      rateLimit:
+        average: 50
+        burst: 100
+
+    health-path:
+      replacePath:
+        path: /health
+
+  services:
+    users:
+      loadBalancer:
+        servers:
+          - url: http://users:3001
+    products:
+      loadBalancer:
+        servers:
+          - url: http://products:8000
+    orders:
+      loadBalancer:
+        servers:
+          - url: http://orders:8001

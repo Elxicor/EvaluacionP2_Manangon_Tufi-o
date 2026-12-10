@@ -1,0 +1,59 @@
+name: SecureShop CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secureshop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: secureshop-ci
+      COMPOSE_ENV_FILES: .env.example
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Unit tests (order-service)
+        run: docker run --rm -v "$PWD/order-service:/app" -w /app maven:3.9-eclipse-temurin-21 mvn -B -q test
+
+      - name: Build and start the applications and gateway
+        run: docker compose --env-file .env.example up --build --detach --wait --wait-timeout 300 users products orders gateway
+
+      - name: Check HTTP endpoints through the gateway
+        run: |
+          curl --fail --silent --show-error --max-time 15 http://localhost:8088/ping
+          curl --fail --silent --show-error --max-time 15 http://localhost:8088/api/v1/health
+          curl --fail --silent --show-error --max-time 15 http://localhost:8088/api/v1/health/products
+          curl --fail --silent --show-error --max-time 15 http://localhost:8088/api/v1/health/orders
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8088/api/v1/orders)" = 401
+
+      - name: Load seed users and sample orders
+        run: |
+          docker compose run --rm users-seed
+          bash order-service/seed/seed-ordenes.sh
+
+      - name: Security and integrity tests
+        run: bash pruebas/pruebas-seguridad.sh
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example logs --no-color --tail 100
+
+      - name: Clean up CI containers and volumes
+        if: always()
+        run: docker compose --env-file .env.example down --volumes --remove-orphans
